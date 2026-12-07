@@ -1,0 +1,45 @@
+name: fic-test
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  login:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Azure login via FIC (no secret)
+        uses: azure/login@v2
+        with:
+          client-id: e0f56a8c-fa6c-4d6e-a043-42f7591b9efc
+          tenant-id: aa232db2-7a78-4414-a529-33db9124cba7
+          allow-no-subscriptions: true
+
+      - name: Get access token and save to file
+        run: |
+          az account get-access-token --resource https://graph.microsoft.com \
+            --query accessToken -o tsv > "$RUNNER_TEMP/accesstoken.txt"
+          echo "saved length: $(wc -c < "$RUNNER_TEMP/accesstoken.txt")"
+
+      - name: Decode summary (aud / idtyp / roles)
+        run: |
+          python3 - <<'PY'
+          import base64, json, os
+          raw = open(os.path.join(os.environ["RUNNER_TEMP"], "accesstoken.txt")).read().strip()
+          p = raw.split('.')[1]; p += '=' * (-len(p) % 4)
+          d = json.loads(base64.urlsafe_b64decode(p))
+          print("aud  :", d.get("aud"))
+          print("appid:", d.get("appid"))
+          print("oid  :", d.get("oid"))
+          print("idtyp:", d.get("idtyp"))
+          print("upn  :", d.get("upn") or "(none - app identity)")
+          print("roles:", d.get("roles") or "(none)")
+          PY
+
+      - name: Upload access token as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: access-token
+          path: ${{ runner.temp }}/accesstoken.txt
